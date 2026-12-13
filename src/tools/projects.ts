@@ -70,7 +70,7 @@ export function registerProjectTools({ server, client }: ToolContext) {
       title: 'Create project',
       description:
         'Create a new LocIn project owned by the key\'s user. Name: 4 to 128 characters. ' +
-        'Plan limit: Free accounts hold 3 projects, prepaid tokens 10; past that LocIn answers 403. ' +
+        'Plan limit: Free accounts hold 3 projects, prepaid credits 10; past that LocIn answers 403. ' +
         'Calls POST /projects. Scope: projects:write.',
       inputSchema: { name: z.string().min(4).max(128).describe('Project name, 4 to 128 characters.') },
       annotations: { title: 'Create project', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
