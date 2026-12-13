@@ -19,7 +19,8 @@ export function describeError(err: unknown): string {
 }
 
 function describeApiError(err: LocinApiError): string {
-  const msg = err.serverMessage;
+  // Drop the API's trailing period so the sentences below read cleanly.
+  const msg = err.serverMessage.replace(/[.\s]+$/, '');
   switch (err.status) {
     case 400:
       return `LocIn rejected the request (400): ${msg}. Fix the arguments and try again.`;
