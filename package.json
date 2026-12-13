@@ -1,0 +1,56 @@
+{
+  "name": "locin-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for LocIn: manage and translate your app's strings from Claude Code, Cursor, Windsurf and other MCP clients.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "locin",
+    "i18n",
+    "localization",
+    "translation",
+    "claude",
+    "cursor"
+  ],
+  "homepage": "https://locin.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LocIn-AI/locin-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/LocIn-AI/locin-mcp/issues"
+  },
+  "license": "MIT",
+  "author": "LocIn",
+  "type": "module",
+  "bin": {
+    "locin-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "smoke": "node scripts/smoke.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "fflate": "^0.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
