@@ -1,0 +1,176 @@
+# locin-mcp
+
+An [MCP](https://modelcontextprotocol.io) server for [LocIn](https://locin.dev). It lets an AI agent in Claude Code, Cursor, Windsurf, Claude Desktop or any other MCP client read, add and translate your app's strings through the LocIn API.
+
+Ask your agent things like:
+
+- "Which strings in the storefront project have no translation yet?"
+- "Add these new checkout strings to LocIn and translate them into German and Japanese."
+- "Export the Spanish and French JSON files into `src/locales`."
+- "Use 'Warenkorb' for 'cart' in German from now on."
+
+## Requirements
+
+- Node.js 20 or later
+- A LocIn API key
+
+## Get an API key
+
+1. Sign in at [app.locin.dev](https://app.locin.dev).
+2. Open **Settings > API keys** and create a key.
+3. Select the scopes you want the agent to have (see [Tools](#tools)). For full use, select `projects:read`, `projects:write`, `translate`, `jobs:read`, `upload` and `export`. For read-only use, select `projects:read` only.
+4. Copy the key. It starts with `lk_` and is shown once.
+
+## Install
+
+The server runs with `npx`, so there is nothing to install globally. Replace `lk_...` with your key.
+
+### Claude Code
+
+```sh
+claude mcp add locin -e LOCIN_API_KEY=lk_... -- npx -y locin-mcp
+```
+
+Add `--scope project` to share the server config with your team through `.mcp.json` (each person then sets their own key).
+
+### Cursor
+
+Add this to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in a project:
+
+```json
+{
+  "mcpServers": {
+    "locin": {
+      "command": "npx",
+      "args": ["-y", "locin-mcp"],
+      "env": { "LOCIN_API_KEY": "lk_..." }
+    }
+  }
+}
+```
+
+### Claude Desktop
+
+Open **Settings > Developer > Edit Config** and add the server to `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "locin": {
+      "command": "npx",
+      "args": ["-y", "locin-mcp"],
+      "env": { "LOCIN_API_KEY": "lk_..." }
+    }
+  }
+}
+```
+
+Restart Claude Desktop afterwards.
+
+### Windsurf
+
+Add the same block to `~/.codeium/windsurf/mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "locin": {
+      "command": "npx",
+      "args": ["-y", "locin-mcp"],
+      "env": { "LOCIN_API_KEY": "lk_..." }
+    }
+  }
+}
+```
+
+### Other clients
+
+Any MCP client that can start a stdio server works: run `npx -y locin-mcp` with `LOCIN_API_KEY` in its environment.
+
+## Configuration
+
+| Variable | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `LOCIN_API_KEY` | yes | | Your API key (`lk_...`). The server stops with an error if it is missing. |
+| `LOCIN_API_BASE_URL` | no | `https://api.locin.dev` | API origin. `/api/v1` is added for you. |
+| `LOCIN_HTTP_TIMEOUT_MS` | no | `30000` | Timeout for one API request. Translation and export calls allow longer. |
+
+These are the same variables the LocIn CLI uses.
+
+## Tools
+
+| Tool | What it does | API call | Scope |
+| --- | --- | --- | --- |
+| `list_projects` | Projects you can open, with files and string counts | `GET /projects` | `projects:read` |
+| `get_project` | One project, per-file counts, jobs of the last 24 hours | `GET /projects/:id`, `GET /projects/:id/progress` | `projects:read` |
+| `create_project` | Create a project | `POST /projects` | `projects:write` |
+| `list_strings` | Strings with translations; search, file, key prefix, translated/untranslated; paged | `GET /projects/:id/strings` | `projects:read` |
+| `get_string` | One string by key, with translations and optional history | `GET /projects/:id/strings`, `GET .../strings/:stringId/history` | `projects:read` |
+| `upsert_strings` | Create or update up to 1,000 source strings | `POST /projects/:id/strings/bulk` | `projects:write` |
+| `delete_strings` | Delete strings and their translations | `POST /projects/:id/strings/bulk-delete` | `projects:write` |
+| `set_translations` | Write up to 1,000 translations by hand, no model, no charge | `PUT /projects/:id/translations/bulk` | `projects:write` |
+| `translate_strings` | Machine-translate strings or files as a job, and wait for it | `POST /projects/:id/translate/batch`, `GET /jobs/:jobId` | `translate`, `jobs:read` to wait |
+| `translate_one_string` | Translate one string now and get the result back | `POST /translate` | `translate` |
+| `get_job` | State of a translation job | `GET /jobs/:jobId` | `jobs:read` |
+| `list_jobs` | Active and recent jobs | `GET /jobs` | `jobs:read` |
+| `retry_job` | Retry a failed job; only missing translations are redone | `POST /translate/jobs/:jobId/retry` | `translate`, `jobs:read` to wait |
+| `export_project` | Export locale files inline or into a folder | `POST /projects/:id/export` | `export` |
+| `upload_file` | Upload a locale file from a path or from content | `POST /projects/:id/strings/upload` | `upload` |
+| `get_tone_profile` | The project's voice, glossary and do-not-translate terms | `GET /tone-profile/:projectId` | `projects:read` |
+| `update_tone_profile` | Change part of the tone profile | `PATCH /tone-profile/:projectId` | `projects:write` |
+
+The server also offers the resource `locin://projects`, the same list as `list_projects`.
+
+Read-only tools are marked `readOnlyHint`. `delete_strings` and `update_tone_profile` (arrays such as the glossary are replaced whole) are marked `destructiveHint`.
+
+### Plan limits
+
+Machine translation (`translate_strings`, `translate_one_string`, `retry_job`) counts against your plan: each string in each language is one translation. Free accounts have 200 translations and 200 strings in total and 3 projects. Prepaid tokens charge one token per translation and allow 10 target languages. When a request goes over a limit, LocIn refuses it with 403 before any work starts, and the tool says so. `set_translations` never uses the model and is not charged.
+
+### Long jobs
+
+`translate_strings` and `retry_job` wait for the job by default, up to `timeoutSeconds` (120). If the job is still running, they return the `jobId` and the agent can call `get_job` later. The server sends MCP progress notifications while it waits, if the client asks for them.
+
+### Rate limits
+
+LocIn allows 5 requests a second and 100 a minute per endpoint, and less on the bulk routes. On a 429 the server waits for the time in the `Retry-After` header once and tries again; if that fails too, the tool returns an error that says how long to wait.
+
+## Security
+
+- Your API key stays on your machine. The server reads it from its environment and sends it only to the LocIn API (`LOCIN_API_BASE_URL`), in the `X-API-Key` header.
+- The server talks to no other service. It has no telemetry.
+- `upload_file` reads the local file you name and sends its content to LocIn. `export_project` writes files only when you pass `outputDir`, and does not replace existing files unless `overwrite` is true.
+- Give the key only the scopes you need. A key with `projects:read` alone cannot change anything.
+- Revoke a key in **Settings > API keys** if it leaks.
+
+## Development
+
+```sh
+npm install
+npm run build      # dist/index.js
+npm test           # vitest, no network
+npm run typecheck
+```
+
+### Smoke test
+
+`scripts/smoke.mjs` starts the built server over stdio, lists the tools and calls `list_projects`. It makes read-only calls only.
+
+```sh
+npm run build
+LOCIN_API_KEY=lk_... npm run smoke
+# against a local backend:
+LOCIN_API_KEY=lk_... LOCIN_API_BASE_URL=http://localhost:5050 npm run smoke
+```
+
+You can also inspect the server with the MCP Inspector:
+
+```sh
+npx @modelcontextprotocol/inspector -e LOCIN_API_KEY=lk_... node dist/index.js
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+MIT
