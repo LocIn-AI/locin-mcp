@@ -17,7 +17,7 @@ Ask your agent things like:
 ## Get an API key
 
 1. Sign in at [app.locin.dev](https://app.locin.dev).
-2. Open **Settings > API keys** and create a key.
+2. Open **Settings > Developer** and create a key.
 3. Select the scopes you want the agent to have (see [Tools](#tools)). For full use, select `projects:read`, `projects:write`, `translate`, `jobs:read`, `upload` and `export`. For read-only use, select `projects:read` only.
 4. Copy the key. It starts with `lk_` and is shown once.
 
@@ -141,7 +141,7 @@ LocIn allows 5 requests a second and 100 a minute per endpoint, and less on the 
 - The server talks to no other service. It has no telemetry.
 - `upload_file` reads the local file you name and sends its content to LocIn. `export_project` writes files only when you pass `outputDir`, and does not replace existing files unless `overwrite` is true.
 - Give the key only the scopes you need. A key with `projects:read` alone cannot change anything.
-- Revoke a key in **Settings > API keys** if it leaks.
+- Revoke a key in **Settings > Developer** if it leaks.
 
 ## Development
 
