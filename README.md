@@ -8,6 +8,7 @@ Ask your agent things like:
 - "Add these new checkout strings to LocIn and translate them into German and Japanese."
 - "Export the Spanish and French JSON files into `src/locales`."
 - "Use 'Warenkorb' for 'cart' in German from now on."
+- "Translate the missing strings into French yourself." (see [Translate with your own model](#translate-with-your-own-model))
 
 ## Requirements
 
@@ -118,14 +119,27 @@ These are the same variables the LocIn CLI uses.
 | `upload_file` | Upload a locale file from a path or from content | `POST /projects/:id/strings/upload` | `upload` |
 | `get_tone_profile` | The project's voice, glossary and do-not-translate terms | `GET /tone-profile/:projectId` | `projects:read` |
 | `update_tone_profile` | Change part of the tone profile | `PATCH /tone-profile/:projectId` | `projects:write` |
+| `prepare_translation` | Strings for your agent to translate, with tone, glossary and masked placeholders | `POST /projects/:id/agent/prepare` | `translate` |
+| `submit_translations` | Send your agent's translations; LocIn checks them and stores what passes | `POST /projects/:id/agent/submit` | `translate` |
 
-The server also offers the resource `locin://projects`, the same list as `list_projects`.
+The server also offers the resource `locin://projects`, the same list as `list_projects`, and the prompt `translate-with-my-agent`.
 
 Read-only tools are marked `readOnlyHint`. `delete_strings` and `update_tone_profile` (arrays such as the glossary are replaced whole) are marked `destructiveHint`.
 
+### Translate with your own model
+
+Your agent can do the translation itself, with the model you already use in Claude Code or Cursor. This costs no LocIn tokens or translations.
+
+1. `prepare_translation` gives the agent the strings to translate, the project's tone and glossary, and each string with its placeholders masked as `⟦0⟧`, `⟦1⟧`...
+2. The agent translates them and sends them back with `submit_translations`, at most 200 per call.
+3. LocIn checks every text: placeholders, ICU plurals, untranslated text, length and glossary. It stores what passes and returns the rest with the reason, and the agent fixes and resubmits those.
+4. The agent repeats this until nothing is left.
+
+In clients that show MCP prompts, run `translate-with-my-agent` (for example `/mcp__locin__translate-with-my-agent` in Claude Code) with the target languages. Or just ask: "Translate the missing strings into German and French yourself with LocIn."
+
 ### Plan limits
 
-Machine translation (`translate_strings`, `translate_one_string`, `retry_job`) counts against your plan: each string in each language is one translation. Free accounts have 200 translations and 200 strings in total and 3 projects. Prepaid tokens charge one token per translation and allow 10 target languages. When a request goes over a limit, LocIn refuses it with 403 before any work starts, and the tool says so. `set_translations` never uses the model and is not charged.
+Machine translation (`translate_strings`, `translate_one_string`, `retry_job`) counts against your plan: each string in each language is one translation. Free accounts have 200 translations and 200 strings in total and 3 projects. Prepaid tokens charge one token per translation and allow 10 target languages. When a request goes over a limit, LocIn refuses it with 403 before any work starts, and the tool says so. `set_translations` and `submit_translations` never use LocIn's model and are not charged.
 
 ### Long jobs
 

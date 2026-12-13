@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { LocinClient } from './client.js';
 import { describeError } from './errors.js';
+import { registerAgentTools } from './tools/agent.js';
 import { registerFileTools } from './tools/files.js';
 import { fetchProjects, registerProjectTools } from './tools/projects.js';
 import type { ToolContext } from './tools/shared.js';
@@ -13,6 +14,7 @@ const INSTRUCTIONS = `LocIn stores an app's source strings and their translation
 A project holds files (e.g. "common"); a file holds strings (key + source text); a string holds one translation per language.
 Typical flow: list_projects -> get_project -> list_strings or get_string -> upsert_strings or upload_file -> translate_strings -> export_project.
 Machine translation (translate_strings, translate_one_string, retry_job) counts against the user's plan; set_translations does not.
+To translate with your own model at no credit cost: prepare_translation -> translate the items yourself -> submit_translations -> fix rejected -> repeat while remaining > 0 (prompt: translate-with-my-agent).
 Supported languages: en, tr, es, fr, de, it, pt, ja, ko, zh, ar, ru, nl.`;
 
 export interface ServerOptions {
@@ -32,6 +34,7 @@ export function createServer(client: LocinClient, options: ServerOptions = {}): 
   registerTranslateTools(ctx);
   registerFileTools(ctx);
   registerToneTools(ctx);
+  registerAgentTools(ctx);
 
   server.registerResource(
     'projects',

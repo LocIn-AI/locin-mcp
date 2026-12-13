@@ -16,7 +16,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const apiKey = (env.LOCIN_API_KEY ?? '').trim();
   if (!apiKey) {
     throw new ConfigError(
-      'LOCIN_API_KEY is not set. Create an API key at https://app.locin.dev (Settings > API keys) ' +
+      'LOCIN_API_KEY is not set. Create an API key at https://app.locin.dev (Settings > Developer) ' +
         'and pass it to the server, for example: claude mcp add locin -e LOCIN_API_KEY=lk_... -- npx -y locin-mcp',
     );
   }

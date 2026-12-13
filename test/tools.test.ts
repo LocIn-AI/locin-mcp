@@ -59,7 +59,7 @@ describe('upsert_strings', () => {
     const res = await call('upsert_strings', { projectId: 3, strings: [{ key: 'a', text: 'b' }] });
     expect(res.isError).toBe(true);
     expect(res.text).toContain('does not have the scope this tool needs (projects:write)');
-    expect(res.text).toContain('Settings > API keys');
+    expect(res.text).toContain('Settings > Developer');
     expect(res.text).not.toMatch(/\bat .+\.(ts|js):\d+/);
   });
 });

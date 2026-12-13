@@ -5,6 +5,7 @@ describe('loadConfig', () => {
   it('requires LOCIN_API_KEY with a clear message', () => {
     expect(() => loadConfig({})).toThrow(ConfigError);
     expect(() => loadConfig({})).toThrow(/LOCIN_API_KEY is not set/);
+    expect(() => loadConfig({})).toThrow(/Settings > Developer/);
   });
 
   it('rejects a value that is not a LocIn key', () => {

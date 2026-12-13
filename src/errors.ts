@@ -4,7 +4,7 @@ import { LocinApiError, LocinNetworkError } from './client.js';
 /** An error the tool raises itself, with a message meant for the model. */
 export class ToolInputError extends Error {}
 
-const KEYS_PAGE = 'https://app.locin.dev (Settings > API keys)';
+const KEYS_PAGE = 'https://app.locin.dev (Settings > Developer)';
 
 /** Turns any failure into an isError tool result with a message the model can act on. No stack traces. */
 export function toToolError(err: unknown): CallToolResult {
