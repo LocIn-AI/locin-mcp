@@ -139,7 +139,7 @@ In clients that show MCP prompts, run `translate-with-my-agent` (for example `/m
 
 ### Plan limits
 
-Machine translation (`translate_strings`, `translate_one_string`, `retry_job`) counts against your plan: each string in each language is one translation. Free accounts have 200 translations and 200 strings in total and 3 projects. Prepaid tokens charge one token per translation and allow 10 target languages. When a request goes over a limit, LocIn refuses it with 403 before any work starts, and the tool says so. `set_translations` and `submit_translations` never use LocIn's model and are not charged.
+Machine translation (`translate_strings`, `translate_one_string`, `retry_job`) counts against your plan: each string in each language is one translation. Free accounts have 200 translations and 200 strings in total and 3 projects. Prepaid credits charge one credit per translation and allow 10 target languages. When a request goes over a limit, LocIn refuses it with 403 before any work starts, and the tool says so. `set_translations` and `submit_translations` never use LocIn's model and are not charged.
 
 ### Long jobs
 

@@ -94,7 +94,7 @@ export function registerTranslateTools(ctx: ToolContext) {
         'stringIds or fileNames (every string in those files), plus target languages. Starts a job and, by default, ' +
         'waits for it and returns the final job state; on timeout it returns the jobId for get_job. ' +
         'Results are saved to the project. Costs plan usage: each string x language is one translation ' +
-        '(Free: 200 translations in total; prepaid: one token each, at most 10 target languages). Limits are checked ' +
+        '(Free: 200 translations in total; prepaid: one credit each, at most 10 target languages). Limits are checked ' +
         'for the whole job before it starts and over-limit requests fail with 403. Use skipTranslated to avoid ' +
         'paying again for existing translations. ' +
         'Calls POST /projects/:id/translate/batch, then GET /jobs/:jobId. Scopes: translate (and jobs:read to wait).',
