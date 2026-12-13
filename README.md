@@ -119,7 +119,7 @@ These are the same variables the LocIn CLI uses.
 | `upload_file` | Upload a locale file from a path or from content | `POST /projects/:id/strings/upload` | `upload` |
 | `get_tone_profile` | The project's voice, glossary and do-not-translate terms | `GET /tone-profile/:projectId` | `projects:read` |
 | `update_tone_profile` | Change part of the tone profile | `PATCH /tone-profile/:projectId` | `projects:write` |
-| `prepare_translation` | Strings for your agent to translate, with tone, glossary and masked placeholders | `POST /projects/:id/agent/prepare` | `translate` |
+| `prepare_translation` | Strings for your agent to translate, with tone, glossary and masked placeholders | `POST /projects/:id/agent/prepare` | `projects:read` |
 | `submit_translations` | Send your agent's translations; LocIn checks them and stores what passes | `POST /projects/:id/agent/submit` | `translate` |
 
 The server also offers the resource `locin://projects`, the same list as `list_projects`, and the prompt `translate-with-my-agent`.

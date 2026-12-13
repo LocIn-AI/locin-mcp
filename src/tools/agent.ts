@@ -140,7 +140,7 @@ export function registerAgentTools({ server, client }: ToolContext) {
         'glossary and instructions; each item\'s maskedText has its placeholders replaced by ⟦0⟧, ⟦1⟧... ' +
         `${NO_COST}\nThe loop:\n${LOOP}\n` +
         'By default only strings missing a translation in a language are returned. ' +
-        'Calls POST /projects/:id/agent/prepare. Scope: translate.',
+        'Calls POST /projects/:id/agent/prepare. Scope: projects:read.',
       inputSchema: {
         projectId,
         languages: z.array(language).min(1).describe('Target languages.'),
@@ -176,8 +176,8 @@ export function registerAgentTools({ server, client }: ToolContext) {
       inputSchema: {
         projectId,
         sessionId: z.string().min(1).optional().describe('The sessionId from prepare_translation.'),
-        agent: z.string().max(100).optional().describe('Your client name, e.g. "claude-code" or "cursor".'),
-        model: z.string().max(100).optional().describe('Your own model id, e.g. "claude-opus-4-5".'),
+        agent: z.string().max(40).optional().describe('Your client name, e.g. "claude-code" or "cursor".'),
+        model: z.string().max(80).optional().describe('Your own model id, e.g. "claude-opus-4-5".'),
         translations: z
           .array(
             z.object({
