@@ -104,8 +104,8 @@ These are the same variables the LocIn CLI uses.
 | `list_projects` | Projects you can open, with files and string counts | `GET /projects` | `projects:read` |
 | `get_project` | One project, per-file counts, jobs of the last 24 hours | `GET /projects/:id`, `GET /projects/:id/progress` | `projects:read` |
 | `create_project` | Create a project | `POST /projects` | `projects:write` |
-| `list_strings` | Strings with translations; search, file, key prefix, translated/untranslated; paged | `GET /projects/:id/strings` | `projects:read` |
-| `get_string` | One string by key, with translations and optional history | `GET /projects/:id/strings`, `GET .../strings/:stringId/history` | `projects:read` |
+| `list_strings` | Strings with translations and full dotted keys; search, file, key prefix, translated/untranslated, missing in one language, QA state; paged | `GET /projects/:id/strings` | `projects:read` |
+| `get_string` | One string by its full key (flat or nested), with translations and optional history | `GET /projects/:id/strings?key=`, `GET .../strings/:stringId/history` | `projects:read` |
 | `upsert_strings` | Create or update up to 1,000 source strings | `POST /projects/:id/strings/bulk` | `projects:write` |
 | `delete_strings` | Delete strings and their translations | `POST /projects/:id/strings/bulk-delete` | `projects:write` |
 | `set_translations` | Write up to 1,000 translations by hand, no model, no charge | `PUT /projects/:id/translations/bulk` | `projects:write` |

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LocinClient } from '../client.js';
+import { LocinApiError, type LocinClient } from '../client.js';
 import { language, projectId, readOnly, safe, type ToolContext } from './shared.js';
 
 interface TranslationRow {
@@ -11,7 +11,10 @@ interface TranslationRow {
 
 interface StringRow {
   id: number;
+  /** For nested JSON only the last segment ("title"); flat keys are whole. */
   key: string;
+  /** The whole dotted key ("checkout.cart.title"). Missing on LocIn APIs older than December 2026. */
+  fullKey?: string;
   sourceText: string | null;
   sourceLanguage?: string;
   fileName?: string | null;
@@ -23,6 +26,8 @@ interface StringsPage {
   data: StringRow[];
   meta: { total: number; page: number; limit: number; totalPages: number };
 }
+
+type Query = Record<string, string | number | undefined>;
 
 /** Drops database bookkeeping and keys translations by language, so the model reads less. */
 export function compactString(s: StringRow) {
@@ -36,7 +41,7 @@ export function compactString(s: StringRow) {
   }
   return {
     id: s.id,
-    key: s.key,
+    key: s.fullKey ?? s.key,
     fileName: s.fileName,
     sourceLanguage: s.sourceLanguage,
     sourceText: s.sourceText,
@@ -45,41 +50,149 @@ export function compactString(s: StringRow) {
   };
 }
 
-async function fetchStrings(client: LocinClient, id: number, query: Record<string, string | number | undefined>) {
+async function fetchStrings(client: LocinClient, id: number, query: Query) {
   return client.get<StringsPage>(`/projects/${id}/strings`, { query });
 }
 
-const KEY_NOTE =
-  'Keys of strings uploaded as nested JSON are stored per segment, so a nested key like "checkout.cart.title" ' +
-  'comes back as "title"; flat keys come back whole.';
+/** True when an older LocIn API rejects a query parameter it does not know yet. */
+export function isUnsupportedParam(err: unknown): boolean {
+  return (
+    err instanceof LocinApiError &&
+    err.status === 400 &&
+    /property (key|missingLanguage|verificationStatus|verificationLanguage) should not exist/.test(err.serverMessage)
+  );
+}
+
+/** No translation, or an empty one, in `lang`; strings written in `lang` need none. */
+export function lacksTranslation(s: StringRow, lang: string): boolean {
+  if (s.sourceLanguage === lang) return false;
+  const t = s.translations?.find((x) => x.language === lang);
+  return !t || t.translatedText.trim() === '';
+}
+
+function hasVerificationStatus(s: StringRow, status: string, lang?: string): boolean {
+  return (s.translations ?? []).some((t) => t.verificationStatus === status && (!lang || t.language === lang));
+}
+
+const LEGACY_KEY_NOTE =
+  'This LocIn API returns only the last segment of nested JSON keys (e.g. "title" for "checkout.cart.title"); ' +
+  'flat keys are whole.';
+
+/** Pages scanned when an older API cannot filter by language itself: 10 x 100 newest strings. */
+const SCAN_PAGES = 10;
+const SCAN_LIMIT = 100;
 
 export function registerStringTools({ server, client }: ToolContext) {
+  /** Set once the API turns out to predate key / missingLanguage, so later calls skip the failing request. */
+  let legacyApi = false;
+
+  const pageResult = (res: StringsPage) => ({
+    strings: res.data.map(compactString),
+    ...res.meta,
+    keyNote: res.data.some((s) => s.fullKey === undefined) ? LEGACY_KEY_NOTE : undefined,
+  });
+
+  /** Filters the newest strings locally, for APIs without missingLanguage / verificationStatus. */
+  const scanAndFilter = async (
+    id: number,
+    query: Query,
+    keep: (s: StringRow) => boolean,
+    page: number,
+    limit: number,
+  ) => {
+    const matches: StringRow[] = [];
+    let scanned = 0;
+    let total = 0;
+    let complete = false;
+    for (let p = 1; p <= SCAN_PAGES; p++) {
+      const res = await fetchStrings(client, id, { ...query, page: p, limit: SCAN_LIMIT });
+      total = res.meta.total;
+      scanned += res.data.length;
+      matches.push(...res.data.filter(keep));
+      if (p >= res.meta.totalPages || res.data.length < SCAN_LIMIT) {
+        complete = true;
+        break;
+      }
+    }
+    const start = (page - 1) * limit;
+    return {
+      strings: matches.slice(start, start + limit).map(compactString),
+      total: matches.length,
+      page,
+      limit,
+      totalPages: Math.ceil(matches.length / limit),
+      note: complete
+        ? 'This LocIn API cannot filter by language itself, so the strings were filtered here.'
+        : `This LocIn API cannot filter by language itself, so only the newest ${scanned} of ${total} strings were ` +
+          'checked here; there may be more matches. Narrow with fileName or keyPrefix.',
+      keyNote: LEGACY_KEY_NOTE,
+    };
+  };
+
   server.registerTool(
     'list_strings',
     {
       title: 'List strings',
       description:
         'List source strings of a project with their translations, newest first, one page at a time. ' +
-        'Filters: fileName, search (in keys and source text, case-insensitive), keyPrefix, and status ' +
-        '("untranslated" = no translation in any language yet, "translated" = at least one). ' +
+        'Each string has its full dotted key, also for files uploaded as nested JSON (e.g. "checkout.cart.title"). ' +
+        'Filters: fileName, search (in keys and source text, case-insensitive), keyPrefix (start of the full key), ' +
+        'status ("untranslated" = no translation in any language yet, "translated" = at least one), ' +
+        'missingLanguage (no translation, or an empty one, in that language; strings written in that language are ' +
+        'left out), and verificationStatus with an optional verificationLanguage (e.g. FAILED = needs review). ' +
         'Each translation shows verified and verificationStatus (UNCHECKED, PASSED, FAILED). ' +
-        `${KEY_NOTE} Calls GET /projects/:id/strings. Scope: projects:read.`,
+        'Calls GET /projects/:id/strings. Scope: projects:read.',
       inputSchema: {
         projectId,
         fileName: z.string().optional().describe('Only strings in this file, e.g. "common".'),
         search: z.string().optional().describe('Text to look for in keys and source text.'),
-        keyPrefix: z.string().optional().describe('Only keys starting with this.'),
+        keyPrefix: z.string().optional().describe('Only full keys starting with this, e.g. "checkout.".'),
         status: z.enum(['translated', 'untranslated']).optional(),
+        missingLanguage: language.optional().describe('Only strings with no translation, or an empty one, in this language.'),
+        verificationStatus: z
+          .enum(['UNCHECKED', 'PASSED', 'FAILED'])
+          .optional()
+          .describe('Only strings with a translation in this QA state. FAILED means it needs review.'),
+        verificationLanguage: language.optional().describe('Limit verificationStatus to this language.'),
         page: z.number().int().min(1).default(1),
         limit: z.number().int().min(1).max(100).default(25).describe('Strings per page, 1 to 100.'),
       },
       annotations: { title: 'List strings', ...readOnly },
     },
-    safe(async (args: { projectId: number; fileName?: string; search?: string; keyPrefix?: string; status?: string; page: number; limit: number }) => {
-      const { projectId: id, ...query } = args;
-      const res = await fetchStrings(client, id, query);
-      return { strings: res.data.map(compactString), ...res.meta };
-    }),
+    safe(
+      async (args: {
+        projectId: number;
+        fileName?: string;
+        search?: string;
+        keyPrefix?: string;
+        status?: string;
+        missingLanguage?: string;
+        verificationStatus?: string;
+        verificationLanguage?: string;
+        page: number;
+        limit: number;
+      }) => {
+        const { projectId: id, missingLanguage, verificationStatus, verificationLanguage, page, limit, ...base } = args;
+        const filtered = Boolean(missingLanguage || verificationStatus);
+        if (filtered && !legacyApi) {
+          try {
+            return pageResult(
+              await fetchStrings(client, id, { ...base, missingLanguage, verificationStatus, verificationLanguage, page, limit }),
+            );
+          } catch (err) {
+            if (!isUnsupportedParam(err)) throw err;
+            legacyApi = true;
+          }
+        }
+        if (filtered) {
+          const keep = (s: StringRow) =>
+            (!missingLanguage || lacksTranslation(s, missingLanguage)) &&
+            (!verificationStatus || hasVerificationStatus(s, verificationStatus, verificationLanguage));
+          return scanAndFilter(id, base, keep, page, limit);
+        }
+        return pageResult(await fetchStrings(client, id, { ...base, page, limit }));
+      },
+    ),
   );
 
   server.registerTool(
@@ -87,14 +200,14 @@ export function registerStringTools({ server, client }: ToolContext) {
     {
       title: 'Get string',
       description:
-        'Find a string by its key and return it with all its translations. With historyLanguage, also return ' +
-        'the current translation in that language and up to 50 earlier versions. ' +
-        'The API has no lookup by key, so this searches with keyPrefix and keeps exact matches; when the same key ' +
-        `exists in several files or parents, all matches are returned. ${KEY_NOTE} ` +
-        'Calls GET /projects/:id/strings and GET /projects/:id/strings/:stringId/history. Scope: projects:read.',
+        'Find a string by its full key (e.g. "nav.home" or "checkout.cart.title", flat or nested) and return it ' +
+        'with all its translations. With historyLanguage, also return the current translation in that language and ' +
+        'up to 50 earlier versions. When the same key exists in several files, all matches are returned; pass ' +
+        'fileName to pick one. Calls GET /projects/:id/strings?key=... and ' +
+        'GET /projects/:id/strings/:stringId/history. Scope: projects:read.',
       inputSchema: {
         projectId,
-        key: z.string().min(1).describe('The string key, e.g. "nav.home".'),
+        key: z.string().min(1).describe('The full string key, e.g. "checkout.cart.title".'),
         fileName: z.string().optional().describe('Limit the search to one file.'),
         historyLanguage: language.optional().describe('Also fetch the translation history in this language.'),
       },
@@ -102,40 +215,49 @@ export function registerStringTools({ server, client }: ToolContext) {
     },
     safe(async (args: { projectId: number; key: string; fileName?: string; historyLanguage?: string }) => {
       const { projectId: id, key, fileName } = args;
+
+      const respond = async (matches: StringRow[], matchedOn: string, note?: string) => {
+        if (matches.length === 0) {
+          return `No string with key "${key}"${fileName ? ` in file "${fileName}"` : ''}. Use list_strings with search or keyPrefix to look around.`;
+        }
+        const strings = await Promise.all(
+          matches.slice(0, 5).map(async (s) => {
+            const out: Record<string, unknown> = compactString(s);
+            if (args.historyLanguage) {
+              out.history = await client.get(`/projects/${id}/strings/${s.id}/history`, {
+                query: { language: args.historyLanguage },
+              });
+            }
+            return out;
+          }),
+        );
+        return { matchedOn, note, totalMatches: matches.length, strings };
+      };
+
+      if (!legacyApi) {
+        try {
+          const res = await fetchStrings(client, id, { key, fileName, limit: 100 });
+          return respond(res.data.filter((s) => (s.fullKey ?? s.key) === key), key);
+        } catch (err) {
+          if (!isUnsupportedParam(err)) throw err;
+          legacyApi = true;
+        }
+      }
+
+      // Older APIs: no lookup by key, and nested keys only carry their last segment.
       const exact = async (k: string) => {
         const res = await fetchStrings(client, id, { keyPrefix: k, fileName, limit: 100 });
         return res.data.filter((s) => s.key === k);
       };
-      let matches = await exact(key);
-      let matchedOn = key;
+      const matches = await exact(key);
       const lastSegment = key.includes('.') ? key.slice(key.lastIndexOf('.') + 1) : '';
-      if (matches.length === 0 && lastSegment) {
-        matches = await exact(lastSegment);
-        matchedOn = lastSegment;
-      }
-      if (matches.length === 0) {
-        return `No string with key "${key}"${fileName ? ` in file "${fileName}"` : ''}. Use list_strings with search to look around.`;
-      }
-      const strings = await Promise.all(
-        matches.slice(0, 5).map(async (s) => {
-          const out: Record<string, unknown> = compactString(s);
-          if (args.historyLanguage) {
-            out.history = await client.get(`/projects/${id}/strings/${s.id}/history`, {
-              query: { language: args.historyLanguage },
-            });
-          }
-          return out;
-        }),
+      if (matches.length > 0 || !lastSegment) return respond(matches, key);
+      return respond(
+        await exact(lastSegment),
+        lastSegment,
+        `${LEGACY_KEY_NOTE} No flat key "${key}" exists; these strings have the last segment "${lastSegment}". ` +
+          'Check fileName and context to pick the right one.',
       );
-      return {
-        matchedOn,
-        note:
-          matchedOn !== key
-            ? `No flat key "${key}" exists; these strings have the last segment "${matchedOn}". Check fileName and context to pick the right one.`
-            : undefined,
-        totalMatches: matches.length,
-        strings,
-      };
     }),
   );
 
@@ -144,12 +266,13 @@ export function registerStringTools({ server, client }: ToolContext) {
     {
       title: 'Create or update source strings',
       description:
-        'Create or update up to 1,000 source strings in one call. Strings are matched by key inside their file: ' +
-        'new keys are created, existing keys get the new source text (and context, if given). It does not translate; ' +
-        'call translate_strings afterwards. fileName defaults to "default". sourceLanguage is required when a file ' +
-        'is new and must match the file\'s source language otherwise. Keys are stored flat: do not use this to edit ' +
-        'strings of a file that was uploaded as nested JSON (it would add a second, flat copy); re-upload that file ' +
-        'with upload_file instead. Rate limit: 3 calls a second, 30 a minute. ' +
+        'Create or update up to 1,000 source strings in one call. Strings are matched by full key inside their file: ' +
+        'new keys are created, existing keys get the new source text (and context, if given). In a file uploaded as ' +
+        'nested JSON, a dotted key such as "checkout.cart.title" updates the nested string, and new dotted keys are ' +
+        'added inside the same nested structure; a key that names a group of keys (e.g. "checkout.cart") is rejected. ' +
+        'It does not translate; call translate_strings afterwards. fileName defaults to "default". sourceLanguage is ' +
+        'required when a file is new and must match the file\'s source language otherwise. ' +
+        'Rate limit: 3 calls a second, 30 a minute. ' +
         'Calls POST /projects/:id/strings/bulk. Scope: projects:write.',
       inputSchema: {
         projectId,

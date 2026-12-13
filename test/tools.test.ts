@@ -155,3 +155,111 @@ describe('export_project', () => {
     expect(out.files.find((x: { path: string }) => x.path === 'es/common.json').content).toBe('{"nav.home":"Inicio"}');
   });
 });
+
+const unknownParam = (name: string) => ({
+  status: 400,
+  body: { message: [`property ${name} should not exist`], error: 'Bad Request', statusCode: 400 },
+});
+const nestedRow = (id: number, key: string, fullKey: string | undefined, translations: unknown[] = []) => ({
+  id, key, ...(fullKey ? { fullKey } : {}), sourceText: 'Cart', sourceLanguage: 'en', fileName: 'common', context: null, translations,
+});
+const page = (data: unknown[], totalPages = 1) => ({ body: { data, meta: { total: data.length, page: 1, limit: 100, totalPages } } });
+
+describe('list_strings filters and full keys', () => {
+  it('passes missingLanguage and verification filters to the API and shows full keys', async () => {
+    const f = mockFetch(page([nestedRow(42, 'title', 'checkout.cart.title')]));
+    const { call } = await connect(f);
+    const res = await call('list_strings', { projectId: 1, missingLanguage: 'de', verificationStatus: 'FAILED', verificationLanguage: 'fr' });
+    expect(res.isError).toBe(false);
+    expect(requestOf(f).url).toBe(
+      'https://api.test/api/v1/projects/1/strings?missingLanguage=de&verificationStatus=FAILED&verificationLanguage=fr&page=1&limit=25',
+    );
+    const out = JSON.parse(res.text);
+    expect(out.strings[0].key).toBe('checkout.cart.title');
+    expect(out.keyNote).toBeUndefined();
+  });
+
+  it('filters locally on an older API that rejects missingLanguage, and remembers it', async () => {
+    const de = { language: 'de', translatedText: 'Warenkorb', verificationStatus: 'PASSED' };
+    const blank = { language: 'de', translatedText: '  ', verificationStatus: 'UNCHECKED' };
+    const rows = [
+      nestedRow(1, 'title', undefined, [de]),
+      nestedRow(2, 'empty', undefined, [blank]),
+      nestedRow(3, 'nav.home', undefined, []),
+      { ...nestedRow(4, 'source.de', undefined, []), sourceLanguage: 'de' },
+    ];
+    const f = mockFetch(unknownParam('missingLanguage'), page(rows), page(rows));
+    const { call } = await connect(f);
+    const res = await call('list_strings', { projectId: 1, fileName: 'common', missingLanguage: 'de' });
+    expect(res.isError).toBe(false);
+    expect(requestOf(f, 1).url).toBe('https://api.test/api/v1/projects/1/strings?fileName=common&page=1&limit=100');
+    const out = JSON.parse(res.text);
+    expect(out.strings.map((s: { id: number }) => s.id)).toEqual([2, 3]);
+    expect(out.total).toBe(2);
+    expect(out.note).toContain('filtered here');
+    expect(out.keyNote).toContain('last segment');
+
+    // The second call goes straight to the local filter.
+    await call('list_strings', { projectId: 1, missingLanguage: 'de' });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+
+  it('says when the local filter only saw part of the project', async () => {
+    const full = Array.from({ length: 100 }, (_, i) => nestedRow(i + 1, `k${i}`, undefined, []));
+    const replies = [unknownParam('missingLanguage'), ...Array.from({ length: 10 }, () => ({ body: { data: full, meta: { total: 5000, page: 1, limit: 100, totalPages: 50 } } }))];
+    const { call } = await connect(mockFetch(...replies));
+    const out = JSON.parse((await call('list_strings', { projectId: 1, missingLanguage: 'de', limit: 10 })).text);
+    expect(out.note).toContain('only the newest 1000 of 5000');
+    expect(out.strings).toHaveLength(10);
+  });
+});
+
+describe('get_string', () => {
+  it('looks a nested key up by its full key in one request', async () => {
+    const f = mockFetch(page([nestedRow(42, 'title', 'checkout.cart.title')]));
+    const { call } = await connect(f);
+    const res = await call('get_string', { projectId: 1, key: 'checkout.cart.title', fileName: 'common' });
+    expect(res.isError).toBe(false);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(requestOf(f).url).toBe('https://api.test/api/v1/projects/1/strings?key=checkout.cart.title&fileName=common&limit=100');
+    const out = JSON.parse(res.text);
+    expect(out.matchedOn).toBe('checkout.cart.title');
+    expect(out.strings[0]).toMatchObject({ id: 42, key: 'checkout.cart.title' });
+  });
+
+  it('says so when no string has the key', async () => {
+    const { call } = await connect(mockFetch(page([])));
+    const res = await call('get_string', { projectId: 1, key: 'missing.key' });
+    expect(res.text).toContain('No string with key "missing.key"');
+  });
+
+  it('falls back to keyPrefix and the last segment on an older API', async () => {
+    const f = mockFetch(unknownParam('key'), page([]), page([nestedRow(42, 'title', undefined)]));
+    const { call } = await connect(f);
+    const res = await call('get_string', { projectId: 1, key: 'checkout.cart.title' });
+    expect(res.isError).toBe(false);
+    expect(requestOf(f, 1).url).toContain('keyPrefix=checkout.cart.title');
+    expect(requestOf(f, 2).url).toContain('keyPrefix=title');
+    const out = JSON.parse(res.text);
+    expect(out.matchedOn).toBe('title');
+    expect(out.note).toContain('last segment');
+  });
+
+  it('does not hide other 400s behind the fallback', async () => {
+    const bad = { status: 400, body: { message: ['fileName must be a string'], error: 'Bad Request', statusCode: 400 } };
+    const { call } = await connect(mockFetch(bad));
+    const res = await call('get_string', { projectId: 1, key: 'a' });
+    expect(res.isError).toBe(true);
+    expect(res.text).toContain('fileName must be a string');
+  });
+});
+
+describe('upsert_strings description', () => {
+  it('no longer warns about flat copies of nested keys', async () => {
+    const { client } = await connect(mockFetch());
+    const { tools } = await client.listTools();
+    const upsert = tools.find((t) => t.name === 'upsert_strings');
+    expect(upsert?.description).toContain('nested');
+    expect(upsert?.description).not.toContain('flat copy');
+  });
+});
