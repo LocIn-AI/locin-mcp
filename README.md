@@ -112,6 +112,7 @@ These are the same variables the LocIn CLI uses.
 | `set_translations` | Write up to 1,000 translations by hand, no model, no charge | `PUT /projects/:id/translations/bulk` | `projects:write` |
 | `translate_strings` | Machine-translate strings or files as a job, and wait for it | `POST /projects/:id/translate/batch`, `GET /jobs/:jobId` | `translate`, `jobs:read` to wait |
 | `translate_one_string` | Translate one string now and get the result back | `POST /translate` | `translate` |
+| `improve_translations` | Rewrite existing translations so they read better, with an optional instruction | `POST /translate/improve`, `POST /translate/improve/batch`, `GET /jobs/:jobId` | `translate`, `jobs:read` to wait |
 | `get_job` | State of a translation job | `GET /jobs/:jobId` | `jobs:read` |
 | `list_jobs` | Active and recent jobs | `GET /jobs` | `jobs:read` |
 | `retry_job` | Retry a failed job; only missing translations are redone | `POST /translate/jobs/:jobId/retry` | `translate`, `jobs:read` to wait |
@@ -119,8 +120,12 @@ These are the same variables the LocIn CLI uses.
 | `upload_file` | Upload a locale file from a path or from content | `POST /projects/:id/strings/upload` | `upload` |
 | `get_tone_profile` | The project's voice, glossary and do-not-translate terms | `GET /tone-profile/:projectId` | `projects:read` |
 | `update_tone_profile` | Change part of the tone profile | `PATCH /tone-profile/:projectId` | `projects:write` |
+| `learn_writing_style` | Learn the user's writing style from their own text; returns a tone-profile patch, saves it with `apply` | `POST /tone-profile/:projectId/learn-from-writing`, `PATCH /tone-profile/:projectId` | `projects:write` |
 | `prepare_translation` | Strings for your agent to translate, with tone, glossary and masked placeholders | `POST /projects/:id/agent/prepare` | `projects:read` |
 | `submit_translations` | Send your agent's translations; LocIn checks them and stores what passes | `POST /projects/:id/agent/submit` | `translate` |
+| `translate_document` | Queue a DOCX, Markdown, TXT, TeX or text PDF (path or base64, up to 5 MB) for translation; returns the document id | `POST /projects/:id/documents` | `upload`, `translate` |
+| `document_status` | Per-language progress of a document, or the 50 latest documents | `GET /projects/:id/documents/:documentId`, `GET /projects/:id/documents` | `jobs:read` |
+| `download_document` | One finished document translation, inline (text) or into a folder | `GET /projects/:id/documents/:documentId/download/:language` | `export` |
 
 The server also offers the resource `locin://projects`, the same list as `list_projects`, and the prompt `translate-with-my-agent`.
 
@@ -136,6 +141,12 @@ Your agent can do the translation itself, with the model you already use in Clau
 4. The agent repeats this until nothing is left.
 
 In clients that show MCP prompts, run `translate-with-my-agent` (for example `/mcp__locin__translate-with-my-agent` in Claude Code) with the target languages. Or just ask: "Translate the missing strings into German and French yourself with LocIn."
+
+### Improve, writing style and documents
+
+- `improve_translations` rewrites translations that already exist. One string in one language comes back at once with the text before and after; anything more runs as a job. The replaced text stays in the string history. Free accounts get 20 improvements a day; prepaid credits pay one credit per translation that changed.
+- `learn_writing_style` takes text the user wrote and returns a tone-profile patch. Nothing is saved unless `apply` is true, so the agent can show the patch first. The text is analyzed (the first 40,000 characters) and not stored.
+- `translate_document` uploads a whole document and returns its id. The agent polls `document_status` and fetches each language with `download_document`. A PDF comes back as Markdown; a DOCX can only be written to a folder (`outputDir`), not returned inline. Documents cost credits by word count per language.
 
 ### Plan limits
 

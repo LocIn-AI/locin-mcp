@@ -181,6 +181,56 @@ export function registerTranslateTools(ctx: ToolContext) {
   );
 
   server.registerTool(
+    'improve_translations',
+    {
+      title: 'Improve existing translations',
+      description:
+        'Rewrite translations that already exist so they read more naturally, in the project\'s tone and glossary. ' +
+        'Give stringIds and languages, and optionally an instruction such as "shorter, less formal". Placeholders ' +
+        'and ICU plurals are checked before anything is saved; the replaced text stays in the string history, so ' +
+        'set_translations can put it back. One string in one language is done at once and returns the text before ' +
+        'and after. Anything more starts a job and, by default, waits for it; read the new texts with list_strings. ' +
+        'Strings with no translation in a language are skipped (use translate_strings for those). Costs plan usage: ' +
+        'Free accounts get 20 improvements a day and a request over what is left is refused whole with 403; prepaid ' +
+        'credits pay one credit per translation that changed. ' +
+        'Calls POST /translate/improve or POST /translate/improve/batch, then GET /jobs/:jobId. ' +
+        'Scopes: translate (and jobs:read to wait).',
+      inputSchema: {
+        projectId,
+        stringIds: z.array(z.number().int().positive()).min(1).max(5000).describe('String IDs, from list_strings or get_string.'),
+        languages: z.array(language).min(1).describe('Languages whose translations to improve.'),
+        instruction: z.string().max(500).optional().describe('What to change, e.g. "shorter" or "more playful".'),
+        ...waitArgs,
+      },
+      annotations: { title: 'Improve existing translations', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    safe(
+      async (
+        args: { projectId: number; stringIds: number[]; languages: string[]; instruction?: string; wait: boolean; timeoutSeconds: number },
+        extra,
+      ) => {
+        const { projectId: id, stringIds, languages, instruction } = args;
+        if (stringIds.length === 1 && languages.length === 1) {
+          return client.post('/translate/improve', {
+            body: { projectId: id, stringId: stringIds[0], language: languages[0], instruction },
+            timeoutMs: SYNC_TRANSLATE_TIMEOUT_MS,
+            signal: extra.signal,
+          });
+        }
+        const { jobId: job } = await client.post<{ jobId: string }>('/translate/improve/batch', {
+          body: { projectId: id, stringIds, languages, instruction },
+        });
+        if (!args.wait) return { jobId: job, status: 'started', note: 'Call get_job with this jobId to follow it.' };
+        const res = await waitForJob(ctx, job, args.timeoutSeconds, extra);
+        if (res.status === 'completed') res.note = 'Done. Use list_strings to read the improved translations.';
+        // retry_job only redoes missing translations, which an improve job never has.
+        if (res.status === 'failed') res.note = 'The job failed. Improvements already made are kept and the rest is refunded; call improve_translations again for the rest.';
+        return res;
+      },
+    ),
+  );
+
+  server.registerTool(
     'get_job',
     {
       title: 'Get job',
