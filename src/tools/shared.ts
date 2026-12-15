@@ -14,8 +14,12 @@ export interface ToolContext {
   sleep: (ms: number) => Promise<void>;
 }
 
-/** The 13 languages the LocIn API accepts (SUPPORTED_LANGUAGE_CODES in the backend). */
-export const LANGUAGES = ['en', 'tr', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ar', 'ru', 'nl'] as const;
+/** The 30 languages the LocIn API accepts (SUPPORTED_LANGUAGE_CODES in the backend). */
+export const LANGUAGES = [
+  'en', 'tr', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh',
+  'zh-Hant', 'ar', 'ru', 'nl', 'pl', 'sv', 'da', 'nb', 'fi', 'cs',
+  'uk', 'el', 'ro', 'hu', 'he', 'hi', 'id', 'th', 'vi', 'ms',
+] as const;
 export const language = z.enum(LANGUAGES);
 
 export const projectId = z.number().int().positive().describe('Project ID, from list_projects.');

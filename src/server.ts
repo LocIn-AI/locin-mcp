@@ -15,7 +15,7 @@ A project holds files (e.g. "common"); a file holds strings (key + source text);
 Typical flow: list_projects -> get_project -> list_strings or get_string -> upsert_strings or upload_file -> translate_strings -> export_project.
 Machine translation (translate_strings, translate_one_string, retry_job) counts against the user's plan; set_translations does not.
 To translate with your own model at no credit cost: prepare_translation -> translate the items yourself -> submit_translations -> fix rejected -> repeat while remaining > 0 (prompt: translate-with-my-agent).
-Supported languages: en, tr, es, fr, de, it, pt, ja, ko, zh, ar, ru, nl.`;
+Supported languages: en, tr, es, fr, de, it, pt, ja, ko, zh (Simplified), zh-Hant (Traditional), ar, ru, nl, pl, sv, da, nb (Norwegian), fi, cs, uk, el, ro, hu, he, hi, id, th, vi, ms.`;
 
 export interface ServerOptions {
   sleep?: (ms: number) => Promise<void>;
