@@ -6,6 +6,8 @@ export type QueryValue = string | number | boolean | undefined | null;
 export interface RequestOptions {
   query?: Record<string, QueryValue>;
   body?: unknown;
+  /** Sent as multipart/form-data in place of a JSON body. */
+  form?: FormData;
   timeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -134,7 +136,7 @@ export class LocinClient {
       'User-Agent': `locin-mcp/${VERSION}`,
       Accept: 'application/json, */*',
     };
-    let body: string | undefined;
+    let body: string | FormData | undefined = opts.form;
     if (opts.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(opts.body);
