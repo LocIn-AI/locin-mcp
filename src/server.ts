@@ -22,6 +22,7 @@ Supported languages: en, tr, es, fr, de, it, pt, ja, ko, zh (Simplified), zh-Han
 
 export interface ServerOptions {
   sleep?: (ms: number) => Promise<void>;
+  localFiles?: boolean;
 }
 
 export function createServer(client: LocinClient, options: ServerOptions = {}): McpServer {
@@ -29,6 +30,7 @@ export function createServer(client: LocinClient, options: ServerOptions = {}): 
   const ctx: ToolContext = {
     server,
     client,
+    localFiles: options.localFiles ?? true,
     sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   };
 

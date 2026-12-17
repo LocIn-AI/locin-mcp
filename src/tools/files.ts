@@ -3,7 +3,7 @@ import { basename, dirname, extname, isAbsolute, relative, resolve } from 'node:
 import { unzipSync } from 'fflate';
 import { z } from 'zod';
 import { ToolInputError } from '../errors.js';
-import { language, projectId, safe, type ToolContext } from './shared.js';
+import { language, localOutput, projectId, safe, type ToolContext } from './shared.js';
 
 const EXPORT_FORMATS = ['json', 'csv', 'ios', 'android', 'properties', 'i18next'] as const;
 const UPLOAD_FORMATS = ['json', 'csv', 'ios', 'android', 'properties'] as const;
@@ -53,7 +53,18 @@ async function exists(path: string) {
   );
 }
 
-export function registerFileTools({ server, client }: ToolContext) {
+export function registerFileTools({ server, client, localFiles }: ToolContext) {
+  const exportInput = z.object({
+    projectId,
+    format: z.enum(EXPORT_FORMATS).default('json'),
+    languages: z.array(language).min(1).optional().describe('Languages to include. Default: all translated languages.'),
+    fileNames: z.array(z.string().min(1)).min(1).optional().describe('Only these files. Default: all files.'),
+    stringIds: z.array(z.number().int().positive()).min(1).optional().describe('Only these strings.'),
+    fileRenamings: z.record(z.string(), z.string()).optional()
+      .describe('Map of file name to output base name, e.g. {"common": "translation"}.'),
+    maxInlineBytes: z.number().int().min(1000).max(1_000_000).default(DEFAULT_MAX_INLINE_BYTES)
+      .describe('When returning contents inline, stop after this many bytes in total.'),
+  });
   server.registerTool(
     'export_project',
     {
@@ -61,30 +72,10 @@ export function registerFileTools({ server, client }: ToolContext) {
       description:
         'Export a project\'s strings and translations as locale files: json, csv, ios (.strings), android ' +
         '(strings.xml), properties or i18next. CSV is one file; other formats come as one folder per language ' +
-        '(e.g. "es/common.json"). Without outputDir the file contents are returned inline (cut off past ' +
-        'maxInlineBytes). With outputDir (an absolute path) the files are written there and only their paths are ' +
-        'returned; existing files are not replaced unless overwrite is true. ' +
+        '(e.g. "es/common.json"). Contents are returned inline up to maxInlineBytes. ' +
+        (localFiles ? 'Pass an absolute outputDir to write files instead. Existing files require overwrite: true. ' : '') +
         'Calls POST /projects/:id/export. Scope: export.',
-      inputSchema: {
-        projectId,
-        format: z.enum(EXPORT_FORMATS).default('json'),
-        languages: z.array(language).min(1).optional().describe('Languages to include. Default: all translated languages.'),
-        fileNames: z.array(z.string().min(1)).min(1).optional().describe('Only these files. Default: all files.'),
-        stringIds: z.array(z.number().int().positive()).min(1).optional().describe('Only these strings.'),
-        fileRenamings: z
-          .record(z.string(), z.string())
-          .optional()
-          .describe('Map of file name to output base name, e.g. {"common": "translation"}.'),
-        outputDir: z.string().optional().describe('Absolute directory to write the files into, e.g. the app\'s locales folder.'),
-        overwrite: z.boolean().default(false).describe('Replace files that already exist in outputDir.'),
-        maxInlineBytes: z
-          .number()
-          .int()
-          .min(1000)
-          .max(1_000_000)
-          .default(DEFAULT_MAX_INLINE_BYTES)
-          .describe('When returning contents inline, stop after this many bytes in total.'),
-      },
+      inputSchema: localFiles ? exportInput.extend(localOutput) : exportInput.strict(),
       annotations: { title: 'Export translations', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     safe(
@@ -96,7 +87,7 @@ export function registerFileTools({ server, client }: ToolContext) {
         stringIds?: number[];
         fileRenamings?: Record<string, string>;
         outputDir?: string;
-        overwrite: boolean;
+        overwrite?: boolean;
         maxInlineBytes: number;
       }) => {
         if (args.outputDir !== undefined && !isAbsolute(args.outputDir)) {
@@ -115,7 +106,7 @@ export function registerFileTools({ server, client }: ToolContext) {
         });
         const files = unpackExport(res.data, res.contentType, res.filename);
 
-        if (args.outputDir) {
+        if (localFiles && args.outputDir) {
           const outDir = resolve(args.outputDir);
           const targets = files.map((f) => ({ ...f, target: safeTarget(outDir, f.path) }));
           if (!args.overwrite) {
@@ -153,33 +144,36 @@ export function registerFileTools({ server, client }: ToolContext) {
           format: args.format,
           files: out,
           note: truncated
-            ? 'Some content was cut off. Pass outputDir to write the full files to disk, or raise maxInlineBytes.'
+            ? 'Some content was cut off. Raise maxInlineBytes or request fewer files or languages.'
             : undefined,
         };
       },
     ),
   );
 
+  const uploadInput = z.object({
+    projectId,
+    content: z.string().describe('The file content.'),
+    format: z.enum(UPLOAD_FORMATS),
+    fileName: z.string().optional().describe('Logical file name in LocIn, e.g. "common".'),
+    sourceLanguage: language.optional().describe('Language of the file. Required when the file is new in LocIn.'),
+  });
   server.registerTool(
     'upload_file',
     {
       title: 'Upload locale file',
       description:
         'Upload a source locale file (json, csv, ios .strings, android strings.xml, properties) to add and update ' +
-        'source strings. Give a local path or the content itself. Keys in the file are created or updated; keys ' +
-        'missing from the file are kept. Nested JSON keeps its structure. The format is guessed from the file ' +
-        'extension when not given, and fileName defaults to the file name without extension. sourceLanguage is ' +
+        'source strings. ' + (localFiles ? 'Give a local path or content and format. ' : 'Pass content and format. ') +
+        'Keys missing from the file are kept. Nested JSON keeps its structure. sourceLanguage is ' +
         'required for a new file and must match the existing file otherwise. At most 10 MB. Plan limit: Free ' +
         'accounts hold 200 strings in total; past that the upload is cut short and the result says truncated: true. ' +
         'The file content is sent to LocIn. Calls POST /projects/:id/strings/upload. Scope: upload.',
-      inputSchema: {
-        projectId,
-        path: z.string().optional().describe('Absolute path of the local file to upload.'),
-        content: z.string().optional().describe('The file content, when there is no file on disk.'),
-        format: z.enum(UPLOAD_FORMATS).optional(),
-        fileName: z.string().optional().describe('Logical file name in LocIn, e.g. "common".'),
-        sourceLanguage: language.optional().describe('Language of the file. Required when the file is new in LocIn.'),
-      },
+      inputSchema: localFiles
+        ? uploadInput.partial({ content: true, format: true }).extend({
+            path: z.string().optional().describe('Absolute path of the local file to upload.'),
+          })
+        : uploadInput.strict(),
       annotations: { title: 'Upload locale file', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     safe(
@@ -197,7 +191,7 @@ export function registerFileTools({ server, client }: ToolContext) {
         let data: string;
         let fileName = args.fileName;
         let format = args.format;
-        if (args.path !== undefined) {
+        if (localFiles && args.path !== undefined) {
           if (!isAbsolute(args.path)) throw new ToolInputError(`path must be absolute, got "${args.path}".`);
           const info = await stat(args.path).catch(() => null);
           if (!info?.isFile()) throw new ToolInputError(`No file at ${args.path}.`);
