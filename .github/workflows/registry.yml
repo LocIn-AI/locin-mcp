@@ -1,0 +1,27 @@
+name: Publish hosted MCP to the official registry
+on: workflow_dispatch
+
+jobs:
+  publish:
+    if: github.repository == 'LocIn-AI/locin-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify and install the pinned MCP publisher
+        run: |
+          curl -fsSL https://github.com/modelcontextprotocol/registry/releases/download/v1.8.35/mcp-publisher_linux_amd64.tar.gz -o publisher.tar.gz
+          echo 'df99bce9318f8d3361b866c6eef51342fa9cfb88f6e31ee2e9c21e424dbaf704  publisher.tar.gz' | sha256sum -c -
+          tar -xzf publisher.tar.gz mcp-publisher
+      - name: Check the live endpoint and publish its metadata
+        run: |
+          ./mcp-publisher validate
+          curl -fsS https://mcp.locin.dev/ -o live.json
+          jq -e --slurpfile live live.json '.version == $live[0].version and .remotes[0].url == $live[0].endpoint and .remotes[0].type == $live[0].transport' server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

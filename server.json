@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.LocIn-AI/locin-mcp",
+  "title": "LocIn AI",
+  "description": "Translate app strings, check placeholders and export localized files with your coding agent.",
+  "websiteUrl": "https://locin.dev/guides/mcp-server",
+  "repository": {
+    "url": "https://github.com/LocIn-AI/locin-mcp",
+    "source": "github"
+  },
+  "version": "0.4.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.locin.dev/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Enter Bearer followed by a space and your LocIn API key with projects:read scope.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
