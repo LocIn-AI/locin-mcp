@@ -12,7 +12,7 @@ Ask your agent things like:
 
 ## Requirements
 
-- Node.js 20 or later
+- Node.js 20 or later for the local server
 - A LocIn API key
 
 ## Get an API key
@@ -22,7 +22,28 @@ Ask your agent things like:
 3. Select the scopes you want the agent to have (see [Tools](#tools)). For full use, select `projects:read`, `projects:write`, `translate`, `jobs:read`, `upload` and `export`. For read-only use, select `projects:read` only.
 4. Copy the key. It starts with `lk_` and is shown once.
 
-## Install
+## Hosted server (Streamable HTTP)
+
+Use `https://mcp.locin.dev/mcp` in a client that supports a custom `Authorization` header.
+Set it to `Bearer <your LocIn API key>`. Include `projects:read` for authentication plus
+the scopes you need. Keep credentials out of URLs and shared configuration.
+
+For example, with `LOCIN_API_KEY` set in your environment, run:
+
+```sh
+codex mcp add locin --url https://mcp.locin.dev/mcp --bearer-token-env-var LOCIN_API_KEY
+```
+
+The hosted server verifies the key on every request. It accepts `content` and `format`
+for locale uploads, or `contentBase64` and `filename` for documents. Exports and text
+downloads return inline. For local file paths, writing to disk or downloading DOCX,
+use the local server below. You can also download completed files in the dashboard.
+
+Maintainers: run `npx wrangler deploy --dry-run` to check the Worker bundle,
+`npx wrangler deploy` from the LocIn Cloudflare account to deploy, and
+`npm run smoke -- --remote` with a read-only key to verify production.
+
+## Install locally (stdio)
 
 The server runs with `npx`, so there is nothing to install globally. Replace `lk_...` with your key.
 

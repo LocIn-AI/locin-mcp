@@ -2,34 +2,39 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { ToolInputError } from '../errors.js';
-import { language, projectId, readOnly, safe, type ToolContext } from './shared.js';
+import { language, localOutput, projectId, readOnly, safe, type ToolContext } from './shared.js';
 
 /** The upload route's limit. */
 const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 const TRANSFER_TIMEOUT_MS = 120_000;
 const documentId = z.guid().describe('Document ID (UUID) returned by translate_document.');
 
-export function registerDocumentTools({ server, client }: ToolContext) {
+export function registerDocumentTools({ server, client, localFiles }: ToolContext) {
+  const documentInput = z.object({
+    projectId,
+    contentBase64: z.string().describe('The file bytes as base64.'),
+    filename: z.string().describe('File name with extension, e.g. "paper.docx". Required with contentBase64.'),
+    languages: z.array(language).min(1).describe('Target languages.'),
+    academic: z.boolean().default(false),
+  });
   server.registerTool(
     'translate_document',
     {
       title: 'Translate a document',
       description:
         'Upload a whole document and queue its translation: DOCX, Markdown, TXT, plain TeX or a text PDF, up to ' +
-        '5 MB. The layout is kept; a PDF comes back as Markdown. Give a local path, or contentBase64 with a ' +
+        '5 MB. The layout is kept; a PDF comes back as Markdown. Give ' +
+        (localFiles ? 'a local path, or ' : '') + 'contentBase64 with a ' +
         'filename (the extension decides the format). academic: true uses formal language and keeps citations, ' +
         'math and references as they are. Returns at once with the document id and one job per language; poll ' +
         'document_status, then fetch each language with download_document. Costs credits by word count per ' +
         'language (the credits field of each job); over-limit requests fail with 403. The file is sent to LocIn. ' +
         'Rate limit: 2 calls a second, 20 a minute. Calls POST /projects/:id/documents. Scopes: upload, translate.',
-      inputSchema: {
-        projectId,
-        path: z.string().optional().describe('Absolute path of the local document.'),
-        contentBase64: z.string().optional().describe('The file bytes as base64, when there is no file on disk.'),
-        filename: z.string().optional().describe('File name with extension, e.g. "paper.docx". Required with contentBase64.'),
-        languages: z.array(language).min(1).describe('Target languages.'),
-        academic: z.boolean().default(false),
-      },
+      inputSchema: localFiles
+        ? documentInput.partial({ contentBase64: true, filename: true }).extend({
+            path: z.string().optional().describe('Absolute path of the local document.'),
+          })
+        : documentInput.strict(),
       annotations: { title: 'Translate a document', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     safe(
@@ -46,7 +51,7 @@ export function registerDocumentTools({ server, client }: ToolContext) {
         }
         let bytes: Buffer;
         let filename = args.filename;
-        if (args.path !== undefined) {
+        if (localFiles && args.path !== undefined) {
           if (!isAbsolute(args.path)) throw new ToolInputError(`path must be absolute, got "${args.path}".`);
           const info = await stat(args.path).catch(() => null);
           if (!info?.isFile()) throw new ToolInputError(`No file at ${args.path}.`);
@@ -88,24 +93,25 @@ export function registerDocumentTools({ server, client }: ToolContext) {
     ),
   );
 
+  const downloadInput = z.object({
+    projectId,
+    documentId,
+    language,
+    maxInlineBytes: z.number().int().min(1000).max(1_000_000).default(100_000),
+  });
   server.registerTool(
     'download_document',
     {
       title: 'Download translated document',
       description:
         'Get one finished translation of a document, in the source format (Markdown for a PDF), named like ' +
-        '"paper.de.docx". With outputDir (an absolute path) the file is written there and its path returned; an ' +
-        'existing file is not replaced unless overwrite is true. Without outputDir, text formats are returned ' +
-        'inline (cut off past maxInlineBytes); a DOCX needs outputDir. The language must be completed in ' +
+        '"paper.de.docx". Text is returned inline up to maxInlineBytes. ' +
+        (localFiles
+          ? 'Pass an absolute outputDir for DOCX or to write text to disk. Existing files require overwrite: true. '
+          : 'For DOCX use the LocIn dashboard or local MCP server. ') +
+        'The language must be completed in ' +
         'document_status. Calls GET /projects/:id/documents/:documentId/download/:language. Scope: export.',
-      inputSchema: {
-        projectId,
-        documentId,
-        language,
-        outputDir: z.string().optional().describe('Absolute directory to write the file into.'),
-        overwrite: z.boolean().default(false).describe('Replace the file if it already exists in outputDir.'),
-        maxInlineBytes: z.number().int().min(1000).max(1_000_000).default(100_000),
-      },
+      inputSchema: localFiles ? downloadInput.extend(localOutput) : downloadInput.strict(),
       annotations: { title: 'Download translated document', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     safe(
@@ -114,7 +120,7 @@ export function registerDocumentTools({ server, client }: ToolContext) {
         documentId: string;
         language: string;
         outputDir?: string;
-        overwrite: boolean;
+        overwrite?: boolean;
         maxInlineBytes: number;
       }) => {
         if (args.outputDir !== undefined && !isAbsolute(args.outputDir)) {
@@ -127,7 +133,7 @@ export function registerDocumentTools({ server, client }: ToolContext) {
         );
         // basename: the name comes from the server, never let it leave outputDir.
         const filename = basename(res.filename ?? `${args.documentId}.${args.language}`);
-        if (args.outputDir) {
+        if (localFiles && args.outputDir) {
           const target = join(resolve(args.outputDir), filename);
           const taken = await stat(target).then(
             () => true,
@@ -143,6 +149,7 @@ export function registerDocumentTools({ server, client }: ToolContext) {
           return { filename, written: target, bytes: res.data.length };
         }
         if (!res.contentType.startsWith('text/')) {
+          if (!localFiles) throw new ToolInputError('Download binary files in the LocIn dashboard or with local MCP.');
           throw new ToolInputError(`${filename} is not a text file; pass outputDir to write it to disk.`);
         }
         const slice = res.data.subarray(0, args.maxInlineBytes);
