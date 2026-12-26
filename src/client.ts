@@ -44,16 +44,31 @@ export class LocinNetworkError extends Error {
 
 export interface ClientDeps {
   fetch?: typeof fetch;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** A 429 asking to wait longer than this is returned as an error, not waited out. */
   maxRetryWaitMs?: number;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const defaultSleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const cancelled = () => new LocinNetworkError('The request was cancelled.');
+  if (signal?.aborted) {
+    reject(cancelled());
+    return;
+  }
+  const onAbort = () => {
+    clearTimeout(timer);
+    reject(cancelled());
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort);
+    resolve();
+  }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
+});
 
 export class LocinClient {
   private readonly fetchImpl: typeof fetch;
-  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly maxRetryWaitMs: number;
 
   constructor(
@@ -113,7 +128,12 @@ export class LocinClient {
       const wait = retryAfterSeconds(res.headers);
       if (wait * 1000 <= this.maxRetryWaitMs) {
         await res.body?.cancel().catch(() => undefined);
-        await this.sleep(wait * 1000);
+        if (opts.signal) {
+          await this.sleep(wait * 1000, opts.signal);
+          if (opts.signal.aborted) throw new LocinNetworkError('The request was cancelled.');
+        } else {
+          await this.sleep(wait * 1000);
+        }
         res = await this.fetchOnce(method, url, opts);
       }
     }
