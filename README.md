@@ -43,6 +43,23 @@ Maintainers: run `npx wrangler deploy --dry-run` to check the Worker bundle,
 `npx wrangler deploy` from the LocIn Cloudflare account to deploy, and
 `npm run smoke -- --remote` with a read-only key to verify production.
 
+### Cursor team plugin
+
+This repository includes a [Cursor plugin](.cursor-plugin/plugin.json) for the hosted server.
+You need [LocIn API access](https://locin.dev/pricing) and a Cursor Teams or Enterprise admin.
+
+**Everyone who installs the plugin from your team marketplace uses the same LocIn key.**
+If members need different access, use the [personal Cursor setup](#cursor) below instead.
+
+1. In **Dashboard → Plugins & MCPs**, open a [team marketplace](https://docs.grok.com/build/agents-window/plugins) and choose **Manage marketplace → Add plugins from a repository**.
+2. Paste `https://github.com/LocIn-AI/locin-mcp`. Review [mcp.json](mcp.json) and limit access to people who may read every project the key can reach.
+3. Open **LocIn AI → Configure variables**. For `LOCIN_API_KEY`, enter a dedicated key with only `projects:read`, without the `Bearer` prefix. Keep it out of chat and Git.
+4. Install **LocIn AI** from **Customize** and try this prompt.
+
+> List my LocIn projects and ask me to pick one. Then show up to five keys missing a French translation. Make no changes.
+
+Only add other scopes if every member should have them. Write access can change or delete data and translation jobs can use credits.
+
 ## Install locally (stdio)
 
 The server runs with `npx`, so there is nothing to install globally. Replace `lk_...` with your key.
@@ -57,7 +74,7 @@ Add `--scope project` to share the server config with your team through `.mcp.js
 
 ### Cursor
 
-Add this to `~/.cursor/mcp.json`, or to `.cursor/mcp.json` in a project:
+For your own key, use `~/.cursor/mcp.json`. Keep the key out of shared project files.
 
 ```json
 {
