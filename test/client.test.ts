@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LocinApiError, LocinClient, LocinNetworkError } from '../src/client.js';
 import { config, mockFetch, noSleep, requestOf } from './helpers.js';
 
@@ -48,6 +48,43 @@ describe('LocinClient', () => {
     expect(f).toHaveBeenCalledTimes(2);
     expect(noSleep.mock.calls.at(-1)).toEqual([3000]);
     expect(noSleep.mock.calls.length).toBe(before + 1);
+  });
+
+  it('cancels promptly during a rate-limit backoff without retrying', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const f = mockFetch({ status: 429, headers: { 'Retry-After': '30' } }, { body: [] });
+      const client = new LocinClient(config, { fetch: f as unknown as typeof fetch });
+      const pending = rejection(client.get('/projects', { signal: controller.signal }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f).toHaveBeenCalledTimes(1);
+      controller.abort();
+      // Give the rejection handlers a chance to run without advancing the retry timer.
+      await vi.advanceTimersByTimeAsync(0);
+      const settled = await Promise.race([pending, Promise.resolve('still pending')]);
+      expect(settled).toBeInstanceOf(LocinNetworkError);
+      expect(settled.message).toBe('The request was cancelled.');
+      expect(f).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still retries after the requested delay when the signal remains active', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = mockFetch({ status: 429, headers: { 'Retry-After': '2' } }, { body: [] });
+      const client = new LocinClient(config, { fetch: f as unknown as typeof fetch });
+      const pending = client.get('/projects', { signal: new AbortController().signal });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(f).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toEqual([]);
+      expect(f).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gives up after the second 429 and reports the wait', async () => {
